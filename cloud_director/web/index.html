@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <title>云导台-MiniMax H3 v1.0.1</title>
+  <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
+</head>
+<body>
+<div class="notice">本地导演工作台 · 真实素材，真实任务 · 提交后才开始制作</div>
+<div class="shell">
+<header><div class="brand"><div class="mark" aria-hidden="true">云</div><div><h1>云导台-MiniMax H3</h1><p class="eyebrow">故事，在这里成为画面。</p></div></div><div id="status" class="status" role="status">正在检查连接…</div></header>
+<nav role="tablist" aria-label="工作区"><button id="make-tab" role="tab" aria-selected="true" aria-controls="make">开始制作</button><button id="results-tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">生成结果 <span id="result-count" class="count">0</span></button></nav>
+<main>
+<section id="make" role="tabpanel" aria-labelledby="make-tab">
+<div class="intro"><div><p class="eyebrow">从导演包到成片 / 四步制作</p><h2>把分镜，交给画面。</h2><p class="sub">导入创作计划，选好镜头，剩下的交给云导台。</p></div><span class="folio" aria-hidden="true">01—04</span></div>
+<div class="workspace"><div>
+<section class="section" aria-labelledby="import-heading"><div class="section-title"><div class="heading"><span class="step">01</span><h3 id="import-heading">导入导演包</h3></div><span id="pack-state" class="badge">等待导入</span></div>
+<div class="upload"><span class="upload-icon" aria-hidden="true">↥</span><div><strong>将导演包带入工作台</strong><p class="hint">.mmxpack.zip / .zip</p></div><label class="btn file-button">选择导演包<input id="pack" type="file" accept=".zip" aria-label="选择导演包"></label></div>
+<p id="pack-info" class="hint">尚未导入。你的分镜、提示词与参考素材将在这里展开。</p><p id="import-error" class="error" role="alert"></p><ul id="missing" class="error" aria-label="缺失素材列表"></ul></section>
+<section class="section" aria-labelledby="shots-heading"><div class="section-title"><div class="heading"><span class="step">02</span><h3 id="shots-heading">选择要生成的分镜</h3></div><label class="small"><input id="all" type="checkbox" disabled> 全部</label></div><p id="selected-count" class="hint">已选 0 / 0</p><div id="shots" class="shots"><div class="empty"><span class="empty-number">02</span><strong>每一镜，从你的故事开始。</strong><p>导入导演包后，默认选中全部分镜。</p></div></div></section>
+<section class="section" aria-labelledby="params-heading"><div class="section-title"><div class="heading"><span class="step">03</span><h3 id="params-heading">基础参数设置</h3></div><span class="small">本次运行参数</span></div>
+<form id="settings"><div class="params">
+<div class="field"><label for="ratio">输出比例</label><select id="ratio"><option value="16:9">16:9 宽屏</option><option value="9:16">9:16 竖屏</option><option value="1:1">1:1 方形</option><option value="4:3">4:3 标准</option></select><span id="dimensions" class="hint"></span></div>
+<div class="field"><label for="mp">百万像素<span class="small">（如显存较小，可将数值降到0.9、0.8）</span></label><input id="mp" type="number" value="1" min="0.1" max="8" step="0.1"><span class="hint">按 1024² 像素计算，宽高对齐 32</span></div>
+<div class="field"><label for="fps">帧率<span class="small">（建议和云导台中的项目设置一致）</span></label><input id="fps" type="number" value="24" min="1" max="120" step="1"><span class="hint">fps / 每秒帧数</span></div>
+<div class="field"><label for="sound">声音控制</label><select id="sound" aria-describedby="source-hint"><option value="generate">生成声音</option><option id="source-option" value="source" disabled>使用原声</option><option value="mute">静音</option></select><span id="source-hint" class="hint">原声仅适用于 v2v / rv2v；其他模式禁用。</span></div>
+<div class="field"><label for="export">导出方式</label><select id="export"><option value="segments">分段导出</option><option value="all">全部导出（合并）</option></select></div>
+<div class="field"><label for="guide-mode">引导方式</label><select id="guide-mode"><option value="guide">guide · 引导</option><option value="continue">continue · 延续</option></select></div></div>
+<div class="continuity"><label><input id="continuity" type="checkbox" checked> 段间引导</label><div><label for="context">上下文帧数</label> <select id="context"><option>5</option><option selected>22</option><option>39</option><option>56</option></select></div><span class="small">把上一段的末尾运动引向下一段</span></div></form></section>
+<section class="section" aria-labelledby="run-heading"><div class="section-title"><div class="heading"><span class="step">04</span><h3 id="run-heading">确认运行</h3></div></div><div class="run-row"><div><strong id="run-summary">等待导入导演包</strong><p class="hint">提交前再次确认；失败不会清空素材与参数。</p></div><button id="run" class="btn primary" disabled>确认运行 ↗</button></div><div id="validation" role="status" class="validation"></div><p id="run-error" class="error" role="alert"></p></section>
+</div><aside class="summary" aria-label="制作摘要"><p class="eyebrow">本次制作 / 总览</p><h3>每一镜，都有准备。</h3><div id="monitor" class="monitor">等待真实素材</div><p class="hint">素材预览 · 非生成结果</p><dl><div><dt>选中分镜</dt><dd id="sum-shots">0 / 0</dd></div><div><dt>输出规格</dt><dd id="sum-spec"></dd></div><div><dt>声音</dt><dd id="sum-sound"></dd></div><div><dt>导出</dt><dd id="sum-export"></dd></div><div><dt>段间引导</dt><dd id="sum-guide"></dd></div></dl><div class="total"><span id="sum-duration">0</span> <small>秒 / 选中镜头总时长</small></div><p class="hint">这里的输出设置覆盖导演包对应参数。镜头提示词与素材保持不变。</p><p class="layout-tag">只呈现实际任务，不估算虚假进度。</p></aside></div></section>
+<section id="results" role="tabpanel" aria-labelledby="results-tab" hidden><div class="intro"><div><p class="eyebrow">生成结果 / 本次启动</p><h2>让故事，有迹可循。</h2><p class="sub">仅显示本次启动后提交的本地任务，每 5 秒刷新。视频可预览与下载；重启后列表清空，已保存的视频仍保留在本地。</p></div><button id="stop" class="btn" disabled>停止任务</button></div><div class="section" aria-label="视频保存位置"><strong>自动检测本机输出根目录</strong><p id="output-root" class="hint output-path">正在检测…</p><p class="hint">每个任务卡显示自身已验证的实际保存目录。点击“查看视频”会用 Windows 资源管理器打开该任务目录，不会重新生成视频。</p></div><p id="jobs-error" class="error" role="alert"></p><p id="jobs-updated" class="hint" role="status"></p><div id="jobs"><div class="empty"><span class="empty-number">—</span><strong>画面尚未启程。</strong><p>正在读取本次启动的任务，不加载历史结果。</p></div></div></section>
+</main><footer><span>云导台 · MiniMax H3 · v1.0.1</span><span>本地创作 / 真实记录</span></footer>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"><h3 id="dialog-title"></h3><div id="dialog-body"></div><p id="dialog-error" class="error" role="alert"></p><div class="dialog-actions"><button id="dialog-close" class="btn">返回</button><button id="dialog-confirm" class="btn primary" hidden>确认提交一次</button></div></dialog>
+<noscript>请启用 JavaScript 以连接本地导演服务。</noscript>
+</body></html>

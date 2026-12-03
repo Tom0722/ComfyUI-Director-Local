@@ -1,0 +1,44 @@
+# Portable runtime and model weights
+/python_embeded/
+/tools/ffmpeg/
+/ComfyUI/models/
+*.safetensors
+*.ckpt
+*.gguf
+*.ggml
+*.onnx
+*.pt
+*.pth
+
+# Local inputs, outputs, settings and application state
+/ComfyUI/input/
+/ComfyUI/output/
+/ComfyUI/temp/
+/ComfyUI/extra_model_paths.yaml
+/ComfyUI/user/*
+!/ComfyUI/user/default/
+/ComfyUI/user/default/*
+!/ComfyUI/user/default/workflows/
+/ComfyUI/user/default/workflows/*
+!/ComfyUI/user/default/workflows/MiniMax_H3_终极篇-导演台整合版.json
+/cloud_director/data/
+/cloud_director/logs/
+
+# Generated files and local credentials
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+*.log
+*.db
+*.db-*
+*.db.lock
+*.sqlite*
+*.bak
+*.bak-*
+Thumbs.db
+.DS_Store
+/dist/
