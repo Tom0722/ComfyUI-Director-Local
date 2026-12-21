@@ -1,0 +1,18 @@
+/* 云导台玻璃规范：操作层玻璃，内容区实底。 */
+#music{--ink:#263f49;--muted:#526c77;--edge:#c9d9dc;color:var(--ink);padding:22px;background:linear-gradient(152deg,#edf6f6,#f4f6f2 68%,#e4efeb);border-radius:26px}
+#music [hidden]{display:none}
+.music-local-hero{padding:20px 24px;margin-bottom:18px;border-radius:24px;border:1px solid #fff9;background:linear-gradient(135deg,#fff9,#d6eaf577);backdrop-filter:blur(20px);box-shadow:0 8px 24px #13252916,inset 0 1px 0 #fff}
+.music-local-hero h2,.music-card h3{color:var(--ink);margin:0}.music-local-hero p{color:var(--muted)}
+.music-local-hero h2{font:600 32px/1.25 "Segoe UI","Microsoft YaHei",sans-serif}
+.music-local-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,34%);gap:18px}
+.music-card{min-width:0;padding:22px;border:1px solid var(--edge);border-radius:22px;background:#f7fafb;box-shadow:0 4px 16px #1325290a}
+.music-card .section-title{color:var(--muted);border:0}.music-card small{display:block;margin:6px 0;color:var(--muted)}
+.music-card label{display:block;margin:12px 0 6px;color:var(--muted)}
+.music-card input,.music-card select{background:#fff;border:1px solid var(--edge);border-radius:12px;padding:10px;width:100%;font:inherit;color:var(--ink)}
+.music-card .btn.primary{border-radius:18px;color:#294d43;background:#deede5;border-color:#aac5bb}
+.music-card .btn.primary:hover:not(:disabled){background:#d0e5db}
+.music-local-title{display:flex;justify-content:space-between;gap:10px;padding-top:20px}
+.music-card dd{white-space:pre-wrap;overflow-wrap:anywhere;max-height:266px;overflow:auto;margin:0 0 10px;background:#fff;border:1px solid var(--edge);border-radius:14px;padding:12px}
+.music-card dt{color:var(--muted);margin:6px 0}
+#music-local-status{color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:1000px){.music-local-columns{grid-template-columns:minmax(0,1fr)}}

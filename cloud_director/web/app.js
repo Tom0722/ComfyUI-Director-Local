@@ -1,3 +1,4 @@
+import {installMusic} from './music.js';
 import { activeJob, stopTarget, DEFAULTS, importPack, materials, mediaURL, safeURL, dimensions, sourceAllowed, validate, payload, fileError, missingLabel, request, singleFlight, redact, taskType } from './model.js';
 
 const $ = id => document.getElementById(id);
@@ -44,7 +45,7 @@ function media(ref, compact = false) {
   const kind = ref.kind || 'video';
   const figure = node('figure', undefined, `media ${compact ? 'compact' : ''}`);
   const src = ref.url ? safeURL(ref.url) : mediaURL(ref, ref.output ? (ref.type || 'output') : 'input');
-  const caption = node('figcaption', `${ref.role || '输出视频'} · ${ref.fileName || ref.filename || ref.imageFile || ref.audioFile || ref.videoFile || '素材'}`);
+  const caption = node('figcaption', `${ref.role || (kind==='audio'?'本地成曲':'输出视频')} · ${ref.fileName || ref.filename || ref.imageFile || ref.audioFile || ref.videoFile || '素材'}`);
   if (!src || ref.missing) {
     figure.append(node('p', '素材不可用或地址不安全', 'error'), caption);
     return figure;
@@ -61,7 +62,7 @@ function media(ref, compact = false) {
   }, { once: true });
   figure.append(element, caption);
   if (ref.output) {
-    const link = node('a', '下载视频', 'link'); link.href = src; link.download = ref.filename || 'video.mp4';
+    const link = node('a', kind==='audio'?'下载音频':'下载视频', 'link'); link.href = src; link.download = ref.filename || 'video.mp4';
     figure.append(link);
   }
   return figure;
@@ -136,7 +137,7 @@ function sync() {
   $('run').textContent = submitted ? '本批次已提交 · 请查看结果' : '确认运行 ↗';
 }
 function tab(name) {
-  for (const key of ['make', 'results']) {
+  for (const key of ['make', 'music', 'results']) {
     $(key).hidden = key !== name; $(`${key}-tab`).setAttribute('aria-selected', String(key === name));
     $(`${key}-tab`).tabIndex = key === name ? 0 : -1;
   }
@@ -209,16 +210,17 @@ function renderJobs(jobs) {
     const article = node('article', undefined, 'job');
     const heading = node('div', undefined, 'job-heading');
     const status = Object.hasOwn(JOB_STATUS_LABELS, job.status) ? job.status : 'unknown';
-    heading.append(node('h3', `任务 ${job.prompt_id}`), node('span', JOB_STATUS_LABELS[status] || '状态待确认', `badge job-status ${status}`));
+    heading.append(node('h3', job.kind==='music'?'♫ '+(job.title||'本地音乐'):`任务 ${job.prompt_id}`), node('span', JOB_STATUS_LABELS[status] || '状态待确认', `badge job-status ${status}`));
     article.append(heading, node('p', `创建时间：${job.created_at || '未提供'}`, 'hint'));
     if (job.error) article.append(node('p', clean(typeof job.error === 'string' ? job.error : JSON.stringify(job.error)), 'error'));
     const gallery = node('div', undefined, 'result-gallery');
     (Array.isArray(job.videos) ? job.videos : []).forEach(ref => gallery.append(media({ ...ref, kind: 'video', output: true })));
-    if (!gallery.childElementCount && !activeJob(job)) gallery.append(node('p', '此任务暂无可用视频。请查看实际状态与错误信息。', 'hint'));
+    (Array.isArray(job.audios)?job.audios:[]).forEach(ref=>gallery.append(media({...ref,kind:'audio',output:true})));
+    if (!gallery.childElementCount && !activeJob(job)) gallery.append(node('p', job.kind==='music'?'此任务暂无可用音频。请确认工作流的保存节点及本地日志。':'此任务暂无可用视频。请查看实际状态与错误信息。', 'hint'));
     article.append(gallery);
     const reportHeading = node('div', undefined, 'report-heading');
     const reportToggle = node('button', '导演台运行报告', 'link');
-    const view = node('button', '查看视频', 'btn');
+    const view = node('button', job.kind==='music'?'打开音频目录':'查看视频', 'btn');
     view.disabled = !job.output_available;
     view.title = job.output_dir || '尚未确认此任务真实保存目录，不能打开';
     const folderStatus = node('p', job.output_dir || '尚未确认此任务的真实输出目录；不会打开其他任务目录。', 'hint output-path');
@@ -275,6 +277,7 @@ async function refreshJobs() {
     if (!lastJobs) empty($('jobs'), '暂时无法读取本次任务。', '请启动本地导演服务后重试。这里不会出现模拟任务。');
   }
 }
+installMusic({request,onSubmitted:()=>{tab('results');void refreshJobs();}});
 $('pack').addEventListener('change', importFile);
 $('settings').addEventListener('submit', event => event.preventDefault());
 $('settings').addEventListener('input', () => { submitted = false; sync(); });
@@ -289,12 +292,13 @@ $('dialog-confirm').addEventListener('click', submit);
 $('dialog-close').addEventListener('click', () => { if (!submitting) $('dialog').close(); });
 $('dialog').addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
 $('stop').addEventListener('click', stop);
-for (const name of ['make', 'results']) {
+for (const name of ['make', 'music', 'results']) {
   $(`${name}-tab`).addEventListener('click', () => tab(name));
   $(`${name}-tab`).addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 'make' : event.key === 'End' ? 'results' : name === 'make' ? 'results' : 'make';
+    const tabs=['make','music','results'],index=tabs.indexOf(name);
+    const next=event.key==='Home'?'make':event.key==='End'?'results':tabs[(index+(event.key==='ArrowRight'?1:2))%3];
     tab(next); $(`${next}-tab`).focus();
   });
 }

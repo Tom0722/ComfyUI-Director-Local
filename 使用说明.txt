@@ -1,4 +1,9 @@
-﻿云导台 MiniMax H3 1.0.1 干净便携包
+﻿云导台本地工作台 1.1.0
+
+音乐制作：从云导台下载 .musicpack.zip，进入「音乐制作」导入，再选择工作流并确认运行。
+翻唱须在本机选择有权使用的原曲。音频结果保存在 ComfyUI/output/yundao_music。
+内置 YuE2 原创需要 yue2_3b_int8_convrot.safetensors，翻唱另需 sheetsage2_bf16.safetensors。
+本版不含权重，也不会自动下载。自定义工作流绑定见 README.md。
 
 本包需要配合云导台导出的导演包使用。
 

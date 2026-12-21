@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-  <title>云导台-MiniMax H3 v1.0.1</title>
-  <link rel="stylesheet" href="./style.css"><script type="module" src="./app.js"></script>
+  <title>云导台-MiniMax H3 v1.1.0</title>
+  <link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./music.css"><script type="module" src="./app.js"></script>
 </head>
 <body>
 <div class="notice">本地导演工作台 · 真实素材，真实任务 · 提交后才开始制作</div>
 <div class="shell">
 <header><div class="brand"><div class="mark" aria-hidden="true">云</div><div><h1>云导台-MiniMax H3</h1><p class="eyebrow">故事，在这里成为画面。</p></div></div><div id="status" class="status" role="status">正在检查连接…</div></header>
-<nav role="tablist" aria-label="工作区"><button id="make-tab" role="tab" aria-selected="true" aria-controls="make">开始制作</button><button id="results-tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">生成结果 <span id="result-count" class="count">0</span></button></nav>
+<nav role="tablist" aria-label="工作区"><button id="make-tab" role="tab" aria-selected="true" aria-controls="make">开始制作</button><button id="music-tab" role="tab" aria-selected="false" aria-controls="music" tabindex="-1">音乐制作</button><button id="results-tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">生成结果 <span id="result-count" class="count">0</span></button></nav>
 <main>
 <section id="make" role="tabpanel" aria-labelledby="make-tab">
 <div class="intro"><div><p class="eyebrow">从导演包到成片 / 四步制作</p><h2>把分镜，交给画面。</h2><p class="sub">导入创作计划，选好镜头，剩下的交给云导台。</p></div><span class="folio" aria-hidden="true">01—04</span></div>
@@ -30,8 +30,24 @@
 <div class="continuity"><label><input id="continuity" type="checkbox" checked> 段间引导</label><div><label for="context">上下文帧数</label> <select id="context"><option>5</option><option selected>22</option><option>39</option><option>56</option></select></div><span class="small">把上一段的末尾运动引向下一段</span></div></form></section>
 <section class="section" aria-labelledby="run-heading"><div class="section-title"><div class="heading"><span class="step">04</span><h3 id="run-heading">确认运行</h3></div></div><div class="run-row"><div><strong id="run-summary">等待导入导演包</strong><p class="hint">提交前再次确认；失败不会清空素材与参数。</p></div><button id="run" class="btn primary" disabled>确认运行 ↗</button></div><div id="validation" role="status" class="validation"></div><p id="run-error" class="error" role="alert"></p></section>
 </div><aside class="summary" aria-label="制作摘要"><p class="eyebrow">本次制作 / 总览</p><h3>每一镜，都有准备。</h3><div id="monitor" class="monitor">等待真实素材</div><p class="hint">素材预览 · 非生成结果</p><dl><div><dt>选中分镜</dt><dd id="sum-shots">0 / 0</dd></div><div><dt>输出规格</dt><dd id="sum-spec"></dd></div><div><dt>声音</dt><dd id="sum-sound"></dd></div><div><dt>导出</dt><dd id="sum-export"></dd></div><div><dt>段间引导</dt><dd id="sum-guide"></dd></div></dl><div class="total"><span id="sum-duration">0</span> <small>秒 / 选中镜头总时长</small></div><p class="hint">这里的输出设置覆盖导演包对应参数。镜头提示词与素材保持不变。</p><p class="layout-tag">只呈现实际任务，不估算虚假进度。</p></aside></div></section>
-<section id="results" role="tabpanel" aria-labelledby="results-tab" hidden><div class="intro"><div><p class="eyebrow">生成结果 / 本次启动</p><h2>让故事，有迹可循。</h2><p class="sub">仅显示本次启动后提交的本地任务，每 5 秒刷新。视频可预览与下载；重启后列表清空，已保存的视频仍保留在本地。</p></div><button id="stop" class="btn" disabled>停止任务</button></div><div class="section" aria-label="视频保存位置"><strong>自动检测本机输出根目录</strong><p id="output-root" class="hint output-path">正在检测…</p><p class="hint">每个任务卡显示自身已验证的实际保存目录。点击“查看视频”会用 Windows 资源管理器打开该任务目录，不会重新生成视频。</p></div><p id="jobs-error" class="error" role="alert"></p><p id="jobs-updated" class="hint" role="status"></p><div id="jobs"><div class="empty"><span class="empty-number">—</span><strong>画面尚未启程。</strong><p>正在读取本次启动的任务，不加载历史结果。</p></div></div></section>
-</main><footer><span>云导台 · MiniMax H3 · v1.0.1</span><span>本地创作 / 真实记录</span></footer>
+<section id="music" role="tabpanel" aria-labelledby="music-tab" hidden>
+<div class="music-local-hero"><div><p class="eyebrow">云导台 · 本地生成</p><h2>音乐制作</h2><p>把云端写好的风格与歌词，交给本地 ComfyUI。</p></div></div>
+<div class="music-local-columns"><div class="music-card">
+<div class="section-title"><h3>01 · 导入音乐包</h3><span>通用音乐包 V1</span></div>
+<label for="music-pack">从云导台下载的 .musicpack.zip，无需解压</label>
+<input id="music-pack" type="file" accept=".zip,application/zip">
+<div id="music-preview" hidden><div class="music-local-title"><h3 id="music-song-title"></h3><span id="music-song-mode"></span></div>
+<dl><dt>风格</dt><dd id="music-style"></dd><dt>歌词</dt><dd id="music-lyrics"></dd></dl></div>
+</div><aside class="music-card">
+<div class="section-title"><h3>02 · 选择本地工作流</h3></div>
+<label for="music-profile">工作流</label><select id="music-profile" disabled></select><small id="music-duration"></small>
+<div id="music-reference-zone" hidden><label for="music-reference">参考原曲（只发送到本机）</label><input id="music-reference" type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac"></div>
+<p>只使用已安装的模型和节点，不会自动下载权重。目标时长是建议值，实际长度由工作流决定。</p>
+<button id="music-run" class="btn primary" disabled>确认生成歌曲</button>
+<p id="music-local-status" role="status"></p>
+</aside></div></section>
+<section id="results" role="tabpanel" aria-labelledby="results-tab" hidden><div class="intro"><div><p class="eyebrow">生成结果 / 本次启动</p><h2>让故事，有迹可循。</h2><p class="sub">仅显示本次启动后提交的本地任务，每 5 秒刷新。视频、音频可预览与下载；重启后列表清空，已保存的视频仍保留在本地。</p></div><button id="stop" class="btn" disabled>停止任务</button></div><div class="section" aria-label="视频保存位置"><strong>自动检测本机输出根目录</strong><p id="output-root" class="hint output-path">正在检测…</p><p class="hint">每个任务卡显示自身已验证的实际保存目录。点击“查看视频”会用 Windows 资源管理器打开该任务目录，不会重新生成视频。</p></div><p id="jobs-error" class="error" role="alert"></p><p id="jobs-updated" class="hint" role="status"></p><div id="jobs"><div class="empty"><span class="empty-number">—</span><strong>画面尚未启程。</strong><p>正在读取本次启动的任务，不加载历史结果。</p></div></div></section>
+</main><footer><span>云导台 · MiniMax H3 · v1.1.0</span><span>本地创作 / 真实记录</span></footer>
 </div>
 <dialog id="dialog" aria-labelledby="dialog-title"><h3 id="dialog-title"></h3><div id="dialog-body"></div><p id="dialog-error" class="error" role="alert"></p><div class="dialog-actions"><button id="dialog-close" class="btn">返回</button><button id="dialog-confirm" class="btn primary" hidden>确认提交一次</button></div></dialog>
 <noscript>请启用 JavaScript 以连接本地导演服务。</noscript>

@@ -38,6 +38,18 @@ git pull --ff-only
 2. 从兼容的完整 Windows 便携包复制 `ComfyUI/models/`、`python_embeded/` 和 `tools/ffmpeg/` 到克隆目录下的对应位置。首次拆分以 `1.0.1` 的运行环境为基准。
 3. 双击 `启动云导台.bat`，在打开的云导台中导入导演包并配置参数。
 
+## 音乐制作（1.1.0）
+
+从云导台下载 `.musicpack.zip`，在同一个本地整合包打开「音乐制作」并导入；不必解压，不会自动运行。选择工作流、翻唱时选择本地原曲，再点「确认生成歌曲」。结果在「生成结果」试听、下载，或打开任务目录。重启后列表与视频任务一样会清空；已生成 MP3 等音频仍保留在 `ComfyUI/output/yundao_music/`。
+
+内置 YuE2 适配需要已安装并获得授权的 `yue2_3b_int8_convrot.safetensors`（放入 `ComfyUI/models/checkpoints`）；翻唱另需 `sheetsage2_bf16.safetensors`（放入 `ComfyUI/models/audio_encoders`）。本更新不含权重，也不下载模型。时长为上限，不保证精确秒数。
+
+### 接入其他本地音乐工作流
+
+将自己信任的工作流以 **API 格式**导出，只在本机 `cloud_director/data/music_profiles/<id>.json` 保存一份 JSON 配置。顶层字段为 `version: 1`、`label`（显示名称）、`mode`（`song` 或 `cover`）、`graph`（API 格式节点图）、`bindings`。每项映射写为 `[节点ID, 输入字段名]`，其中节点 ID 是字符串。
+
+必填映射：`style`、`lyrics`、`outputPrefix`（音频保存节点的 `filename_prefix`）；翻唱追加 `referenceAudio`（本地原曲文件名）。可选映射：`durationSec`、`seed`。有同一角色的多个输入时，请先在工作流内部连接统一的输入节点。若没有时长映射，界面会提示该工作流不采用时长。支持一个标准音频保存节点和独立预览节点，不从包内读取或执行工作流。节点和插件仍须事先在本机安装。
+
 ## 协作和发布
 
 从 `main` 创建功能分支，提交修改并通过 Pull Request 合并。合作者有仓库写权限时可直接推送功能分支，也可以从自己的 Fork 提交 Pull Request。后续更新若需要新增模型或升级依赖，请在对应版本的更新记录里注明。

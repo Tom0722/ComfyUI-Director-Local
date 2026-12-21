@@ -20,10 +20,11 @@ from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from realtime import Realtime
+from music import AUDIO_EXTS, import_music, list_music_profiles, run_music
 from workflow import BASE, build_prompt, prepare_run, relative_path, validate_media_tree
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '1.0.1'
+VERSION = '1.1.0'
 UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 UPLOAD_TIMEOUT = 180
 MAX_JSON = 8 * 1024 * 1024
@@ -135,6 +136,16 @@ def job_output(job: dict, output_root: Path) -> dict:
                else f'cloud_director/{local}')
     sub = relative_path(sub)
     parts = sub.split('/')
+    if job.get('kind') == 'music':
+        if parts != ['yundao_music', local]:
+            raise ValueError('音乐任务目录身份无效')
+        target = root / sub
+        if target.resolve() != target or not target.is_relative_to(root):
+            raise ValueError('音乐输出不能越过受控目录')
+        audios = [media_descriptor(p.name, sub) for p in sorted(target.iterdir())
+                  if p.is_file() and not p.is_symlink() and p.suffix.lower() in AUDIO_EXTS] if target.is_dir() else []
+        return {'output_dir': str(target) if audios else None, 'output_available': bool(audios),
+                'output_subfolder': sub, 'audios': audios, 'videos': []}
     valid = (len(parts) == 2 and (
         parts == ['cloud_director', local] or
         (parts[0] == 'minimax_seg_export' and (
@@ -218,6 +229,8 @@ def history_result(job: dict, history: dict, output_root: Path) -> dict:
         folders = {v['subfolder'] for v in videos if v['type'] == 'output'}
         if len(folders) == 1:
             result.update(job_output({**result, 'output_subfolder': next(iter(folders))}, output_root))
+    if state == 'completed' and job.get('kind') == 'music' and not result.get('audios'):
+        result.update(status='error', error='工作流已结束但未产生音频，请检查保存节点和 ComfyUI 日志')
     if error:
         result['error'] = error
     return result
@@ -237,6 +250,7 @@ class State:
         self.output_root = output_root
         self.jobs = {}
         self.imports = {}
+        self.music_imports = {}
         self.session = None
         self.lock = asyncio.Lock()
         self.refresh_lock = asyncio.Lock()
@@ -353,9 +367,15 @@ class State:
                     if other['prompt_id'] != pid and folders.intersection(v['subfolder'] for v in other.get('videos', [])):
                         raise ValueError('分段目录已属于另一个任务，拒绝串任务')
                 self.save_job(updated)
+                reference = job.get('music_reference', '')
+                if updated['status'] in ('error', 'completed', 'cancelled') and re.fullmatch(r'yundao_music_[a-f0-9]{32}\.(?:mp3|wav|flac|ogg|m4a|aac)', reference):
+                    try:
+                        (BASE / 'ComfyUI/input' / reference).unlink(missing_ok=True)
+                    except OSError:
+                        LOG.warning('生成完成后未能清除临时原曲')
 
     def allowed_media(self) -> set[tuple]:
-        videos = [v for job in self.jobs.values() for v in job.get('videos', [])]
+        videos = [v for job in self.jobs.values() for v in job.get('videos', []) + job.get('audios', [])]
         refs = [v for doc in self.imports.values() for v in timeline_media(doc['timeline'])]
         refs += [v for job in self.jobs.values() for v in job.get('media', [])]
         return {(v['filename'], v['subfolder'], v['type']) for v in videos + refs}
@@ -614,7 +634,7 @@ async def jobs_api(request: web.Request) -> web.Response:
 
 
 def public_jobs(state: State) -> list[dict]:
-    keys = ('prompt_id', 'status', 'created_at', 'videos', 'logs', 'error', 'output_dir', 'output_available')
+    keys = ('prompt_id', 'status', 'created_at', 'videos', 'audios', 'title', 'kind', 'logs', 'error', 'output_dir', 'output_available')
     return [{**{k: job[k] for k in keys if k in job}, 'report': job.get('report', '')}
             for job in sorted(state.jobs.values(), key=lambda j: j['created_at'], reverse=True)]
 
@@ -647,7 +667,7 @@ async def media_api(request: web.Request) -> web.StreamResponse:
 
 async def static_api(request: web.Request) -> web.Response:
     name = request.match_info.get('name') or 'index.html'
-    if name not in ('index.html', 'app.js', 'model.js', 'style.css'):
+    if name not in ('index.html', 'app.js', 'model.js', 'style.css', 'music.js', 'music.css'):
         raise web.HTTPNotFound(text='页面不存在')
     path = ROOT / 'web' / name
     if not path.is_file():
@@ -694,8 +714,9 @@ def create_app(*, data_dir: Path | None = None, comfy_url: str = os.environ.get(
     app.add_routes([web.get('/api/status', status_api), web.post('/api/import', import_api),
                     web.post('/api/open-output', open_output_api),
                     web.post('/api/run', run_api), web.post('/api/stop', stop_api), web.get('/api/jobs', jobs_api),
-                    web.get('/api/media', media_api), web.get('/', static_api),
-                    web.get('/{name:index.html|app.js|model.js|style.css}', static_api)])
+                    web.post('/api/music/import', import_music), web.get('/api/music/profiles', list_music_profiles),
+                    web.post('/api/music/run', run_music), web.get('/api/media', media_api), web.get('/', static_api),
+                    web.get('/{name:index.html|app.js|model.js|style.css|music.js|music.css}', static_api)])
     return app
 
 
