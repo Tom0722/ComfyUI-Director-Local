@@ -20,11 +20,13 @@ from aiohttp import web
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from realtime import Realtime
-from music import AUDIO_EXTS, import_music, list_music_profiles, run_music
+from power import ShutdownPlan, shutdown_option
+from music import AUDIO_EXTS, import_music, list_music_profiles, run_music, manage_music, export_builtin
+from music_workflows import Catalog
 from workflow import BASE, build_prompt, prepare_run, relative_path, validate_media_tree
 
 ROOT = Path(__file__).resolve().parent
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 UPLOAD_CHUNK_SIZE = 8 * 1024 * 1024
 UPLOAD_TIMEOUT = 180
 MAX_JSON = 8 * 1024 * 1024
@@ -251,6 +253,8 @@ class State:
         self.jobs = {}
         self.imports = {}
         self.music_imports = {}
+        self.catalog = Catalog(data_dir)
+        self.shutdown = ShutdownPlan()
         self.session = None
         self.lock = asyncio.Lock()
         self.refresh_lock = asyncio.Lock()
@@ -278,7 +282,7 @@ class State:
                 LOG.warning('任务输出目录尚未通过身份与边界校验（不记录提示词）')
 
     def limit_request(self, path: str, method: str) -> None:
-        if not path.startswith('/api/') or path == '/api/media':
+        if not path.startswith('/api/') or path in ('/api/media', '/api/shutdown/cancel'):
             return
         key = 'write' if method == 'POST' else 'read'
         limit = 12 if key == 'write' else 240
@@ -308,6 +312,16 @@ class State:
         saved = {**job, 'local_id': local_id}
         atomic_json(self.data_dir / 'jobs' / f'{local_id}.json', saved)
         self.jobs[saved['prompt_id']] = saved
+        if self.shutdown.pid == saved['prompt_id'] and saved['status'] in ('error', 'cancelled', 'stop_requested', 'unknown'):
+            self.shutdown.reset(message='任务失败、已停止或状态不明，已取消自动关机。')
+
+    def checked_output(self, job):
+        return job_output(job, self.output_root)
+
+    def register_job(self, job, shutdown_after):
+        self.save_job(job)
+        # The latest confirmed submission replaces any previous power choice.
+        self.shutdown.reset(job['prompt_id'] if shutdown_after else None)
 
     async def upstream(self, method: str, path: str, *, allow_empty: bool = False, **kwargs) -> dict:
         async with self.session.request(method, self.comfy_url + path, **kwargs) as response:
@@ -533,6 +547,7 @@ async def run_api(request: web.Request) -> web.Response:
     except ValueError as exc:
         raise ValueError('运行请求必须为有效 JSON') from exc
     timeline, _, _ = prepare_run(body)
+    shutdown_after = shutdown_option(request, body)
     material = validate_local_media(timeline)
     state = request.app['state']
     async with state.lock:
@@ -554,7 +569,7 @@ async def run_api(request: web.Request) -> web.Response:
                'created_at': datetime.now(timezone.utc).isoformat(),
                'videos': [], 'report': '', 'logs': ['已提交到 ComfyUI，等待真实队列/历史记录'],
                'exportMode': settings['exportMode'], 'media': material}
-        state.save_job(job)
+        state.register_job(job, shutdown_after)
         listener.attach(pid)
     return web.json_response({'prompt_id': pid, 'status': 'queued', 'settings': settings})
 
@@ -569,6 +584,8 @@ async def stop_api(request: web.Request) -> web.Response:
         job = state.jobs.get(pid)
         if not job or not job.get('local_id'):
             raise web.HTTPForbidden(text='仅可停止本应用已持久化的任务')
+        if state.shutdown.pid == pid:
+            state.shutdown.reset(message='已请求停止任务，自动关机已取消。')
         if job['status'] in ('completed', 'error', 'cancelled', 'stop_requested'):
             return web.json_response({'prompt_id': pid, 'status': job['status']})
         queue = await state.upstream('GET', '/queue')
@@ -610,7 +627,7 @@ async def open_output_api(request: web.Request) -> web.Response:
         job = state.jobs.get(pid)
         if not job or not job.get('local_id'):
             raise web.HTTPForbidden(text='仅可查看本应用已持久化的任务目录')
-        output = job_output(job, state.output_root)
+        output = state.checked_output(job)
         if not output['output_available']:
             raise web.HTTPConflict(text='尚未确认此任务的真实输出目录，未打开任何目录')
         if any(other['prompt_id'] != pid and other.get('output_subfolder') == output['output_subfolder']
@@ -623,14 +640,56 @@ async def open_output_api(request: web.Request) -> web.Response:
     return web.json_response({'prompt_id': pid, 'output_dir': output['output_dir'], 'opened': True})
 
 
+async def job_action_id(request: web.Request) -> str:
+    if (request.content_type != 'application/json' or request.query
+            or not request.content_length or request.content_length > 1024):
+        raise ValueError('仅接受任务编号')
+    body = await request.json()
+    if (not isinstance(body, dict) or set(body) != {'prompt_id'}
+            or not isinstance(body['prompt_id'], str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', body['prompt_id'])):
+        raise ValueError('无效任务编号')
+    return body['prompt_id']
+
+
+async def cancel_shutdown(request: web.Request) -> web.Response:
+    pid = await job_action_id(request)
+    state = request.app['state']
+    if state.shutdown.pid != pid:
+        raise web.HTTPConflict(text='关机计划已变化，请刷新任务列表')
+    state.shutdown.reset()
+    return web.json_response({'prompt_id': pid, 'shutdown': state.shutdown.public()})
+
+
+async def delete_record(request: web.Request) -> web.Response:
+    pid = await job_action_id(request)
+    state = request.app['state']
+    async with state.lock, state.refresh_lock:
+        job = state.jobs.get(pid)
+        if not job or not re.fullmatch(r'[0-9a-f]{32}', job.get('local_id', '')):
+            raise web.HTTPNotFound(text='找不到本次启动的任务记录')
+        if job['status'] not in ('completed', 'error', 'cancelled'):
+            raise web.HTTPConflict(text='只能删除已结束的任务记录')
+        if state.shutdown.pid == pid:
+            state.shutdown.reset()
+        await state.realtime.remove(job['local_id'])
+        # Only remove our own metadata, never media, user files or ComfyUI history.
+        path = state.data_dir / 'jobs' / (job['local_id'] + '.json')
+        if path.resolve() != path.absolute():
+            raise ValueError('任务记录路径不安全')
+        path.unlink(missing_ok=True)
+        del state.jobs[pid]
+    return web.json_response({'prompt_id': pid, 'shutdown': state.shutdown.public()})
+
+
 async def jobs_api(request: web.Request) -> web.Response:
     state = request.app['state']
     try:
         await state.refresh()
     except (aiohttp.ClientError, asyncio.TimeoutError, web.HTTPException):
         # Retain actual last-known status; never fabricate completion/progress.
-        return web.json_response({'jobs': public_jobs(state), 'error': 'ComfyUI 暂时不可用，显示最近真实状态'})
-    return web.json_response({'jobs': public_jobs(state)})
+        return web.json_response({'jobs': public_jobs(state), 'shutdown': state.shutdown.public(),
+                                  'error': 'ComfyUI 暂时不可用，显示最近真实状态'})
+    return web.json_response({'jobs': public_jobs(state), 'shutdown': state.shutdown.public()})
 
 
 def public_jobs(state: State) -> list[dict]:
@@ -685,7 +744,10 @@ async def monitor_jobs(state: State) -> None:
     while True:
         try:
             await state.refresh()
-        except (aiohttp.ClientError, asyncio.TimeoutError, web.HTTPException, ValueError):
+            await state.shutdown.check(state)
+        except (aiohttp.ClientError, asyncio.TimeoutError, web.HTTPException, ValueError, OSError):
+            if state.shutdown.pid:
+                state.shutdown.reset(message='无法确认队列或输出，已取消自动关机。')
             LOG.warning('任务状态暂时无法更新；保留最近真实状态')
         await asyncio.sleep(3)
 
@@ -698,6 +760,7 @@ async def lifecycle(app: web.Application):
     try:
         yield
     finally:
+        state.shutdown.reset()
         state.monitor.cancel()
         await asyncio.gather(state.monitor, return_exceptions=True)
         await state.realtime.close()
@@ -713,8 +776,11 @@ def create_app(*, data_dir: Path | None = None, comfy_url: str = os.environ.get(
     app.cleanup_ctx.append(lifecycle)
     app.add_routes([web.get('/api/status', status_api), web.post('/api/import', import_api),
                     web.post('/api/open-output', open_output_api),
+                    web.post('/api/jobs/delete', delete_record), web.post('/api/shutdown/cancel', cancel_shutdown),
                     web.post('/api/run', run_api), web.post('/api/stop', stop_api), web.get('/api/jobs', jobs_api),
                     web.post('/api/music/import', import_music), web.get('/api/music/profiles', list_music_profiles),
+                    web.post('/api/music/{action:upload|bindings|open-folder}', manage_music),
+                    web.get('/api/music/export/{key}', export_builtin),
                     web.post('/api/music/run', run_music), web.get('/api/media', media_api), web.get('/', static_api),
                     web.get('/{name:index.html|app.js|model.js|style.css|music.js|music.css}', static_api)])
     return app

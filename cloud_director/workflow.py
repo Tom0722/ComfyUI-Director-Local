@@ -280,7 +280,28 @@ def check_value(value: Any, spec: list, name: str) -> None:
         raise ValueError(f'{name} 必须为布尔值')
 
 
+MATCH_TYPE = 'COMFY_MATCHTYPE_V3'
+
+
+def _link_types(kind: Any) -> set[str] | None:
+    """ComfyUI unions are comma-separated. None means an unconstrained socket."""
+    if isinstance(kind, list):
+        return {'COMBO'}
+    if not isinstance(kind, str) or kind == MATCH_TYPE:
+        return None
+    types = {part.strip() for part in kind.split(',')}
+    return None if '*' in types else types
+
+
+def _common_types(left: set[str] | None, right: set[str] | None) -> set[str] | None:
+    if left is None:
+        return right
+    return left if right is None else left & right
+
+
 def validate_graph(graph: dict, object_info: dict) -> None:
+    ordered = []
+
     def visit(node_id: str, visiting: frozenset, done: set) -> None:
         if node_id in visiting:
             raise ValueError('工作流存在循环依赖')
@@ -292,11 +313,17 @@ def validate_graph(graph: dict, object_info: dict) -> None:
             if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str) and type(value[1]) is int:
                 visit(value[0], visiting | {node_id}, done)
         done.add(node_id)
+        ordered.append(node_id)
 
     done = set()
     for node_id in graph:
         visit(node_id, frozenset(), done)
-    for node_id, node in graph.items():
+    # MatchType templates are local to one node, not a literal wire type.
+    # Visit producers first so downstream inputs see the inferred output type.
+    resolved = {}
+    for node_id in ordered:
+        node = graph[node_id]
+        templates = {}
         fields = schema_fields(object_info[node['class_type']])
         required = object_info[node['class_type']].get('input', {}).get('required', {})
         for name, spec in required.items():
@@ -307,14 +334,34 @@ def validate_graph(graph: dict, object_info: dict) -> None:
                 if value[0] not in graph:
                     raise ValueError('图含无效连线')
                 source_type = graph[value[0]]['class_type']
-                output = object_info[source_type].get('output', [])
+                source = object_info[source_type]
+                output = source.get('output', [])
                 if not 0 <= value[1] < len(output):
                     raise ValueError('输出插槽无效')
-                target = fields.get(name, ['*'])[0]
-                if target != '*' and isinstance(target, str) and output[value[1]] not in (target, '*'):
-                    raise ValueError('工作流连线类型不一致')
+                actual = _link_types(output[value[1]])
+                matches = source.get('output_matchtypes') or []
+                if output[value[1]] == MATCH_TYPE and value[1] < len(matches):
+                    actual = resolved[value[0]].get(matches[value[1]])
+                spec = fields.get(name, ['*'])
+                expected = _link_types(spec[0])
+                template_id = None
+                if spec[0] == MATCH_TYPE and len(spec) > 1:
+                    template = spec[1].get('template', {})
+                    template_id = template.get('template_id')
+                    expected = _link_types(template.get('allowed_types', '*'))
+                    expected = _common_types(expected, templates.get(template_id))
+                compatible = _common_types(actual, expected)
+                if compatible is not None and not compatible:
+                    provided = ','.join(sorted(actual)) if actual else '*'
+                    required_type = ','.join(sorted(expected)) if expected else '匹配的分支类型'
+                    raise ValueError(
+                        f'工作流连线类型不一致：#{value[0]} {source_type}[{value[1]}] '
+                        f'({provided}) → #{node_id} {node["class_type"]}.{name} （需要 {required_type}）')
+                if template_id:
+                    templates[template_id] = compatible
             elif name in fields:
                 check_value(value, fields[name], name)
+        resolved[node_id] = templates
 
 
 def build_prompt(body: dict, object_info: dict, run_id: str) -> tuple[dict, dict]:

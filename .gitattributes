@@ -1,2 +1,8 @@
 * text=auto
 *.bat text eol=crlf
+
+# Export only the Director overlay for existing portable installations.
+/ComfyUI export-ignore
+/cloud_director/tests export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore

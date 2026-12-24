@@ -2,37 +2,30 @@
 from __future__ import annotations
 
 import asyncio
-from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
-import secrets
 import uuid
 from zipfile import BadZipFile, ZIP_STORED, ZIP_DEFLATED, ZipFile
 
 import aiohttp
 from aiohttp import web
 
-from workflow import BASE, validate_graph, schema_fields
+from workflow import BASE
+from power import shutdown_option
+from music_workflows import BUILTIN, PROFILE_TEMPLATE_LIMIT, build_graph, builtin_graph, public_item
 
 PACK_LIMIT = 1024 * 1024
 AUDIO_LIMIT = 96 * 1024 * 1024
 AUDIO_EXTS = {'.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac'}
-PROFILE_TEMPLATE_LIMIT = 1024 * 1024
-YUE2 = 'yue2_3b_int8_convrot.safetensors'
-SHEET = 'sheetsage2_bf16.safetensors'
 FIELDS = {
     'title': 300, 'style': 800, 'lyrics': 30000, 'language': 80, 'genre': 100,
     'vocal': 100, 'tempo': 100, 'mood': 100,
 }
-BUILTIN = {
-    'yue2-song': {'label': 'YuE2 · 原创', 'mode': 'song', 'builtin': True},
-    'yue2-cover': {'label': 'YuE2 · 翻唱', 'mode': 'cover', 'builtin': True},
-}
-
 
 def read_pack(raw: bytes) -> dict:
     if len(raw) > PACK_LIMIT:
@@ -73,121 +66,6 @@ def read_pack(raw: bytes) -> dict:
     return song
 
 
-def base_graph(mode, seed):
-    def node(kind, **inputs):
-        return {'class_type': kind, 'inputs': inputs}
-    graph = {
-        '1': node('CheckpointLoaderSimple', ckpt_name=YUE2),
-        '2': node('YuE2GenerateMusic', clip=['1', 1], style='', lyrics='', abc='',
-                  seed=seed, mode='melody' if mode == 'cover' else 'full', max_duration=120,
-                  temperature=1.0, top_p=.95, top_k=100, repetition_penalty=1.2),
-        '3': node('ConditioningZeroOut', conditioning=['2', 0]),
-        '4': node('EmptyYuE2LatentAudio', seconds=['2', 1], batch_size=1),
-        '5': node('KSampler', model=['1', 0], positive=['2', 0], negative=['3', 0], latent_image=['4', 0],
-                  seed=seed, steps=32, cfg=1.0, sampler_name='dpm_2', scheduler='sgm_uniform', denoise=1.0),
-        '6': node('VAEDecodeAudio', samples=['5', 0], vae=['1', 2]),
-        '7': node('SaveAudioMP3', audio=['6', 0], filename_prefix='', quality='320k'),
-    }
-    bindings = {'style': ['2', 'style'], 'lyrics': ['2', 'lyrics'], 'durationSec': ['2', 'max_duration'],
-                'outputPrefix': ['7', 'filename_prefix']}
-    if mode == 'cover':
-        graph.update({'8': node('LoadAudio', audio=''), '9': node('AudioEncoderLoader', audio_encoder_name=SHEET),
-                      '10': node('SheetSage2AudioToABC', audio_encoder=['9', 0], audio=['8', 0], mode='melody')})
-        graph['2']['inputs']['abc'] = ['10', 0]
-        bindings['referenceAudio'] = ['8', 'audio']
-    return graph, bindings
-
-
-def profiles(directory: Path) -> dict:
-    found = dict(BUILTIN)
-    if not directory.is_dir():
-        return found
-    for path in sorted(directory.glob('*.json'))[:32]:
-        if (not re.fullmatch(r'[A-Za-z0-9_-]{1,50}', path.stem) or path.stem in found
-                or path.is_symlink() or not path.is_file() or path.stat().st_size > PROFILE_TEMPLATE_LIMIT):
-            continue
-        try:
-            value = json.loads(path.read_text(encoding='utf-8-sig'))
-            if (not isinstance(value, dict) or value.get('version') != 1 or value.get('mode') not in ('song', 'cover')
-                    or not isinstance(value.get('label'), str) or not value['label'].strip() or len(value['label']) > 80
-                    or not isinstance(value.get('graph'), dict) or not isinstance(value.get('bindings'), dict)):
-                continue
-            found[path.stem] = {'label': value['label'], 'mode': value['mode'], 'graph': value['graph'], 'bindings': value['bindings']}
-        except (ValueError, OSError, UnicodeError):
-            continue
-    return found
-
-
-def allowed_options(spec):
-    if not spec:
-        return ()
-    kind = spec[0]
-    if isinstance(kind, list):
-        return kind
-    if kind == 'COMBO' and len(spec) > 1:
-        return spec[1].get('options', [])
-    return ()
-
-
-def build_graph(song: dict, profile: dict, run_id: str, info: dict, reference='', seed=None) -> dict:
-    if song['mode'] != profile['mode']:
-        raise ValueError('音乐包与工作流创作类型不匹配')
-    if not re.fullmatch(r'[0-9a-f]{32}', run_id):
-        raise ValueError('无效任务编号')
-    seed = secrets.randbits(48) if seed is None else seed
-    if profile.get('builtin'):
-        graph, bindings = base_graph(song['mode'], seed)
-    else:
-        graph, bindings = deepcopy(profile['graph']), profile['bindings']
-    if not 1 <= len(graph) <= 180 or any(not re.fullmatch(r'[\w:-]{1,64}', k) or not isinstance(n, dict)
-                                         or not isinstance(n.get('inputs'), dict) or not isinstance(n.get('class_type'), str)
-                                         for k, n in graph.items()):
-        raise ValueError('本地工作流必须为 ComfyUI API 格式')
-    required = {'style', 'lyrics', 'outputPrefix'}
-    if song['mode'] == 'cover':
-        if not reference:
-            raise ValueError('翻唱需要选择本地原曲')
-        required.add('referenceAudio')
-    values = {'style': song['style'], 'lyrics': song['lyrics'], 'durationSec': song['durationSec'],
-              'referenceAudio': reference, 'seed': seed, 'outputPrefix': 'yundao_music/' + run_id + '/song'}
-    if not required <= bindings.keys() or set(bindings) - values.keys() or ('referenceAudio' in bindings and not reference):
-        raise ValueError('本地工作流缺少参数映射或包含未知映射')
-    missing = sorted({node['class_type'] for node in graph.values()} - info.keys())
-    if missing:
-        raise ValueError('当前 ComfyUI 缺少节点：' + '、'.join(missing[:10]))
-    if profile.get('builtin'):
-        dependencies = [('CheckpointLoaderSimple', 'ckpt_name', YUE2)]
-        if song['mode'] == 'cover':
-            dependencies.append(('AudioEncoderLoader', 'audio_encoder_name', SHEET))
-        models = [model for kind, key, model in dependencies
-                  if model not in allowed_options(schema_fields(info[kind]).get(key, []))]
-        if models:
-            raise ValueError('本地未安装音乐模型：' + '、'.join(models))
-    targets = set()
-    for key, target in bindings.items():
-        if not isinstance(target, list) or len(target) != 2 or not all(isinstance(x, str) for x in target):
-            raise ValueError('工作流参数映射格式无效')
-        node_id, field = target
-        if (node_id not in graph or field not in graph[node_id]['inputs'] or (node_id, field) in targets
-                or field not in schema_fields(info[graph[node_id]['class_type']])):
-            raise ValueError('工作流参数未映射到不同的已知输入')
-        if key == 'outputPrefix' and (field != 'filename_prefix' or graph[node_id]['class_type'] not in
-                                      ('SaveAudio', 'SaveAudioMP3', 'SaveAudioOpus', 'SaveAudioAdvanced')):
-            raise ValueError('输出必须映射到支持的 ComfyUI 音频保存节点')
-        if key == 'referenceAudio' and graph[node_id]['class_type'] == 'LoadAudio':
-            if reference not in allowed_options(schema_fields(info['LoadAudio'])[field]):
-                raise ValueError('ComfyUI 未识别本地原曲，请核对输入目录和音频格式')
-        graph[node_id]['inputs'][field] = values[key]
-        targets.add((node_id, field))
-    # Avoid unexpected output destinations from trusted-but-misconfigured profiles.
-    for node_id, node in graph.items():
-        if info[node['class_type']].get('output_node') and node['class_type'] not in ('PreviewAudio','PreviewAny'):
-            if [node_id,'filename_prefix'] != bindings['outputPrefix']:
-                raise ValueError('音乐工作流只允许一个受控的保存节点与预览节点')
-    validate_graph(graph, info)
-    return graph
-
-
 async def import_music(request):
     state = request.app['state']
     size=request.content_length
@@ -206,10 +84,36 @@ async def import_music(request):
 
 async def list_music_profiles(request):
     state = request.app['state']
-    found = profiles(state.data_dir / 'music_profiles')
-    return web.json_response({'profiles': [{'id': key, 'label': p['label'], 'mode': p['mode'],
-                    'duration': bool(p.get('builtin') or 'durationSec' in p.get('bindings', {}))}
-                   for key, p in found.items()]})
+    info = await state.upstream('GET', '/object_info')
+    items = await asyncio.to_thread(lambda: [public_item(p) for p in state.catalog.load(info)])
+    return web.json_response({'profiles': items, 'folder': str(state.catalog.folder)})
+
+
+async def manage_music(request):
+    state = request.app['state']
+    action = request.match_info['action']
+    if request.content_type != 'application/json' or request.headers.get('Content-Encoding'):
+        raise ValueError('仅接受本地 JSON 请求')
+    size = request.content_length
+    if size is None or not 0 < size <= PROFILE_TEMPLATE_LIMIT:
+        raise ValueError('请选择不超过 1 MiB 的工作流文件')
+    raw = await request.content.readexactly(size)
+    if action == 'open-folder':
+        os.startfile(str(state.catalog.ensure_folder()))
+    elif action == 'upload':
+        state.catalog.upload(request.query.get('name'), raw)
+    elif action == 'bindings':
+        info = await state.upstream('GET', '/object_info')
+        state.catalog.save(json.loads(raw), info)
+    return web.json_response({'ok': True})
+
+
+async def export_builtin(request):
+    key = request.match_info['key']
+    if key not in BUILTIN:
+        raise ValueError('只能导出内置工作流')
+    graph, _ = builtin_graph(BUILTIN[key]['mode'], BUILTIN[key].get('variant', 'optimized'), 0)
+    return web.json_response(graph, headers={'Content-Disposition': f'attachment; filename="{key}.json"'})
 
 
 async def spool_ref(part, path):
@@ -255,11 +159,14 @@ async def run_music(request):
         if not args.at_eof():
             raise ValueError('音乐生成参数过长')
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != {'id', 'profileId'} or not all(isinstance(x, str) for x in data.values()):
+        if not isinstance(data, dict):
+            raise ValueError('无效音乐请求')
+        shutdown_after = shutdown_option(request, data)
+        if (set(data) - {'trustedRevision'} != {'id', 'profileId'}
+                or not all(isinstance(x, str) for x in data.values())):
             raise ValueError('仅接受已导入音乐包和本地工作流标识')
         song = state.music_imports.get(data['id'])
-        profile = profiles(state.data_dir / 'music_profiles').get(data['profileId'])
-        if not song or not profile or profile['mode'] != song['mode']:
+        if not song:
             raise ValueError('请重新导入音乐包并选择匹配的本地工作流')
         part = await form.next()
         ref = None
@@ -276,6 +183,11 @@ async def run_music(request):
             elif part is not None:
                 raise ValueError('原创工作流不接收原曲')
             info = await state.upstream('GET', '/object_info')
+            profile = state.catalog.lookup(data['profileId'], info)
+            if profile.get('error'):
+                raise ValueError(profile['error'])
+            if not profile['builtin'] and data.get('trustedRevision') != profile['revision']:
+                raise ValueError('工作流或参数映射已变化，请刷新工作流后重新提交')
             graph = build_graph(song, profile, run_id, info, ref.name if ref else '')
             listener = await state.realtime.prepare(run_id)
             try:
@@ -298,6 +210,6 @@ async def run_music(request):
                'status': 'queued', 'created_at': datetime.now(timezone.utc).isoformat(),
                'output_subfolder': 'yundao_music/' + run_id, 'videos': [], 'audios': [],
                'music_reference': ref.name if ref else '', 'report': '', 'logs': ['音乐任务已提交，等待本地 ComfyUI']}
-        state.save_job(job)
+        state.register_job(job, shutdown_after)
         listener.attach(pid)
     return web.json_response({'prompt_id': pid, 'status': 'queued'})

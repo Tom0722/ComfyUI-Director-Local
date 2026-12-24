@@ -3,14 +3,39 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
-  <title>云导台-MiniMax H3 v1.1.0</title>
+  <title>云导台-本地工作站</title>
   <link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./music.css"><script type="module" src="./app.js"></script>
 </head>
 <body>
-<div class="notice">本地导演工作台 · 真实素材，真实任务 · 提交后才开始制作</div>
+<div class="notice">本地导演工作台 · 确认提交后才会生成视频或音乐</div>
 <div class="shell">
-<header><div class="brand"><div class="mark" aria-hidden="true">云</div><div><h1>云导台-MiniMax H3</h1><p class="eyebrow">故事，在这里成为画面。</p></div></div><div id="status" class="status" role="status">正在检查连接…</div></header>
-<nav role="tablist" aria-label="工作区"><button id="make-tab" role="tab" aria-selected="true" aria-controls="make">开始制作</button><button id="music-tab" role="tab" aria-selected="false" aria-controls="music" tabindex="-1">音乐制作</button><button id="results-tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">生成结果 <span id="result-count" class="count">0</span></button></nav>
+<header>
+  <div class="brand">
+    <svg class="mark" viewBox="0 -6 160 160" aria-hidden="true" focusable="false">
+      <path fill="#f2faff" fill-rule="evenodd" d="M45 122C25 122 12 109 12 91c0-17 11-30 27-32 4-20 20-33 40-33 23 0 41 16 43 36 15 2 26 14 26 30 0 17-13 30-32 30H45Zm24-52q-4-2-4 3v29q0 5 4 3l26-14q5-3 0-6L69 70Z"/>
+    </svg>
+    <h1>云导台-本地工作站</h1>
+  </div>
+  <div id="status" class="status" role="status">正在检查连接…</div>
+</header>
+<nav class="module-switch" role="tablist" aria-label="工作区">
+  <button id="make-tab" role="tab" aria-selected="true" aria-controls="make">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10 2 6l18-4 1 4zM7 5l3 3.4M13.5 3.5 17 7"/></svg>
+    视频制作
+  </button>
+  <button id="music-tab" role="tab" aria-selected="false" aria-controls="music" tabindex="-1">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="18" cy="16" rx="3" ry="2.5"/></svg>
+    音乐制作
+  </button>
+  <button id="results-tab" role="tab" aria-selected="false" aria-controls="results" tabindex="-1">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="13" rx="2"/><path d="m10 7 4 2.5-4 2.5zM6 20h12"/></svg>
+    生成结果 <span id="result-count" class="count">0</span>
+  </button>
+</nav>
+<div id="shutdown-banner" hidden>
+  <span id="shutdown-status" role="status"></span>
+  <button id="shutdown-cancel" class="btn">取消自动关机</button>
+</div>
 <main>
 <section id="make" role="tabpanel" aria-labelledby="make-tab">
 <div class="intro"><div><p class="eyebrow">从导演包到成片 / 四步制作</p><h2>把分镜，交给画面。</h2><p class="sub">导入创作计划，选好镜头，剩下的交给云导台。</p></div><span class="folio" aria-hidden="true">01—04</span></div>
@@ -31,24 +56,50 @@
 <section class="section" aria-labelledby="run-heading"><div class="section-title"><div class="heading"><span class="step">04</span><h3 id="run-heading">确认运行</h3></div></div><div class="run-row"><div><strong id="run-summary">等待导入导演包</strong><p class="hint">提交前再次确认；失败不会清空素材与参数。</p></div><button id="run" class="btn primary" disabled>确认运行 ↗</button></div><div id="validation" role="status" class="validation"></div><p id="run-error" class="error" role="alert"></p></section>
 </div><aside class="summary" aria-label="制作摘要"><p class="eyebrow">本次制作 / 总览</p><h3>每一镜，都有准备。</h3><div id="monitor" class="monitor">等待真实素材</div><p class="hint">素材预览 · 非生成结果</p><dl><div><dt>选中分镜</dt><dd id="sum-shots">0 / 0</dd></div><div><dt>输出规格</dt><dd id="sum-spec"></dd></div><div><dt>声音</dt><dd id="sum-sound"></dd></div><div><dt>导出</dt><dd id="sum-export"></dd></div><div><dt>段间引导</dt><dd id="sum-guide"></dd></div></dl><div class="total"><span id="sum-duration">0</span> <small>秒 / 选中镜头总时长</small></div><p class="hint">这里的输出设置覆盖导演包对应参数。镜头提示词与素材保持不变。</p><p class="layout-tag">只呈现实际任务，不估算虚假进度。</p></aside></div></section>
 <section id="music" role="tabpanel" aria-labelledby="music-tab" hidden>
-<div class="music-local-hero"><div><p class="eyebrow">云导台 · 本地生成</p><h2>音乐制作</h2><p>把云端写好的风格与歌词，交给本地 ComfyUI。</p></div></div>
-<div class="music-local-columns"><div class="music-card">
-<div class="section-title"><h3>01 · 导入音乐包</h3><span>通用音乐包 V1</span></div>
-<label for="music-pack">从云导台下载的 .musicpack.zip，无需解压</label>
-<input id="music-pack" type="file" accept=".zip,application/zip">
+<div class="intro"><div><p class="eyebrow">从音乐包到歌曲 / 本地生成</p><h2>让歌词，有了旋律。</h2><p class="sub">导入音乐包，核对风格和歌词，再选择本地工作流生成歌曲。</p></div><span class="folio" aria-hidden="true">01—02</span></div>
+<div class="workspace"><div>
+<section class="section" aria-labelledby="music-import-heading">
+<div class="section-title"><div class="heading"><span class="step">01</span><h3 id="music-import-heading">导入音乐包</h3></div><span class="badge">通用音乐包 V1</span></div>
+<div class="upload"><span class="upload-icon" aria-hidden="true">↥</span><div><strong>将音乐包带入工作台</strong><p class="hint">.musicpack.zip / 无需解压</p></div><label class="btn file-button">选择音乐包<input id="music-pack" type="file" accept=".zip,application/zip" aria-label="选择音乐包"></label></div>
+<p class="hint music-pack-hint">导入后可预览风格和歌词。制作翻唱时，还需选择本地原曲。</p>
 <div id="music-preview" hidden><div class="music-local-title"><h3 id="music-song-title"></h3><span id="music-song-mode"></span></div>
 <dl><dt>风格</dt><dd id="music-style"></dd><dt>歌词</dt><dd id="music-lyrics"></dd></dl></div>
-</div><aside class="music-card">
-<div class="section-title"><h3>02 · 选择本地工作流</h3></div>
+</section>
+<section class="section music-library" aria-labelledby="music-library-title">
+<div class="section-title">
+<div class="heading"><span class="step">02</span><h3 id="music-library-title">音乐工作流管理</h3></div>
+<div class="music-actions">
+<button class="btn" id="music-refresh">刷新并检查依赖</button>
+<button class="btn" id="music-folder">打开目录</button>
+<button class="btn primary" id="music-add">导入工作流</button>
+<input hidden id="music-json" type="file" accept=".json,application/json" aria-label="选择本地工作流 JSON">
+</div></div>
+<small id="music-count">尚未检查本地工作流</small>
+<p id="music-library-status" role="status"></p>
+<div id="music-list"></div>
+<small id="music-path">将画布或 API 格式 JSON 放入「音乐工作流」后刷新。不自动运行或下载模型。</small>
+</section></div>
+<aside class="summary music-settings" aria-labelledby="music-settings-heading">
+<p class="eyebrow">本次制作 / 音乐</p><h3 id="music-settings-heading">选择本地工作流</h3>
 <label for="music-profile">工作流</label><select id="music-profile" disabled></select><small id="music-duration"></small>
 <div id="music-reference-zone" hidden><label for="music-reference">参考原曲（只发送到本机）</label><input id="music-reference" type="file" accept=".mp3,.wav,.flac,.ogg,.m4a,.aac"></div>
-<p>只使用已安装的模型和节点，不会自动下载权重。目标时长是建议值，实际长度由工作流决定。</p>
+<small>仅列出与音乐包类型匹配的工作流。时长由工作流决定。</small>
 <button id="music-run" class="btn primary" disabled>确认生成歌曲</button>
 <p id="music-local-status" role="status"></p>
 </aside></div></section>
-<section id="results" role="tabpanel" aria-labelledby="results-tab" hidden><div class="intro"><div><p class="eyebrow">生成结果 / 本次启动</p><h2>让故事，有迹可循。</h2><p class="sub">仅显示本次启动后提交的本地任务，每 5 秒刷新。视频、音频可预览与下载；重启后列表清空，已保存的视频仍保留在本地。</p></div><button id="stop" class="btn" disabled>停止任务</button></div><div class="section" aria-label="视频保存位置"><strong>自动检测本机输出根目录</strong><p id="output-root" class="hint output-path">正在检测…</p><p class="hint">每个任务卡显示自身已验证的实际保存目录。点击“查看视频”会用 Windows 资源管理器打开该任务目录，不会重新生成视频。</p></div><p id="jobs-error" class="error" role="alert"></p><p id="jobs-updated" class="hint" role="status"></p><div id="jobs"><div class="empty"><span class="empty-number">—</span><strong>画面尚未启程。</strong><p>正在读取本次启动的任务，不加载历史结果。</p></div></div></section>
-</main><footer><span>云导台 · MiniMax H3 · v1.1.0</span><span>本地创作 / 真实记录</span></footer>
+<section id="results" role="tabpanel" aria-labelledby="results-tab" hidden><div class="intro"><div><p class="eyebrow">生成结果 / 本次启动</p><h2>让故事，有迹可循。</h2><p class="sub">仅显示本次启动后提交的本地任务，每 5 秒刷新。视频、音频可预览与下载；删除记录或重启只清空对应记录，不删除本地视频和音频。</p></div><button id="stop" class="btn" disabled>停止任务</button></div><div class="section" aria-label="生成文件保存位置"><strong>自动检测本机输出根目录</strong><p id="output-root" class="hint output-path">正在检测…</p><p class="hint">在任务卡上可打开对应的本地目录。已完成、失败或已停止的任务可单独删除记录。</p></div><p id="jobs-error" class="error" role="alert"></p><p id="jobs-updated" class="hint" role="status"></p><div id="jobs"><div class="empty"><span class="empty-number">—</span><strong>画面尚未启程。</strong><p>正在读取本次启动的任务，不加载历史结果。</p></div></div></section>
+</main><footer><span>云导台-本地工作站 · v1.2.0</span><span>本地创作 / 真实记录</span></footer>
 </div>
-<dialog id="dialog" aria-labelledby="dialog-title"><h3 id="dialog-title"></h3><div id="dialog-body"></div><p id="dialog-error" class="error" role="alert"></p><div class="dialog-actions"><button id="dialog-close" class="btn">返回</button><button id="dialog-confirm" class="btn primary" hidden>确认提交一次</button></div></dialog>
+<dialog id="dialog" aria-labelledby="dialog-title">
+  <h3 id="dialog-title"></h3>
+  <div id="dialog-body"></div>
+  <div id="shutdown-option" hidden>
+    <label><input type="checkbox" id="shutdown-after" autocomplete="off" aria-describedby="shutdown-note">完成后自动关机</label>
+    <p class="hint" id="shutdown-note">任务成功且队列空闲后，倒计时 60 秒再关机。可在页面顶部取消；关闭网页不会取消。请提前保存其他工作。</p>
+    <p id="shutdown-replace" class="hint" hidden>已有自动关机计划。本次提交将替换原计划，不勾选则取消。</p>
+  </div>
+  <p id="dialog-error" class="error" role="alert"></p>
+  <div class="dialog-actions"><button id="dialog-close" class="btn">返回</button><button id="dialog-confirm" class="btn primary" hidden>确认提交一次</button></div>
+</dialog>
 <noscript>请启用 JavaScript 以连接本地导演服务。</noscript>
 </body></html>

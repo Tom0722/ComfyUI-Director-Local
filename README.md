@@ -1,52 +1,60 @@
-# 云导台 MiniMax H3 本地整合包
+# 云导台-本地工作站 · 1.2.0
 
-本仓库管理 Windows 便携包的云导台前后端、启动脚本、ComfyUI 代码、自定义节点和内置的 MiniMax H3 工作流。项目版本见 `VERSION.txt`，改动见 `CHANGELOG.md`。
+本项目是 Windows 便携整合包的**云导台逻辑升级入口**。版本见 `VERSION.txt`，改动见 [CHANGELOG.md](CHANGELOG.md)。
 
-## 目录和运行依赖
-
-| 路径 | 用途 |
+| 你现在的情况 | 应选文件 |
 | --- | --- |
-| `cloud_director/` | 云导台前后端代码 |
-| `ComfyUI/` | 随包 ComfyUI、节点和内置工作流 |
-| `ComfyUI/models/` | 本地模型，从原便携包沿用原有子目录 |
-| `python_embeded/` | 本地嵌入式 Python、PyTorch 和其他依赖 |
-| `tools/ffmpeg/` | 本地 FFmpeg 和 FFprobe |
+| 已有兼容的 MiniMax H3 云导台整合包 | [下载 1.2.0 逻辑升级包](https://github.com/Tom0722/ComfyUI-Director-Local/releases/download/v1.2.0/ComfyUI-Director-Local-1.2.0-update.zip) |
+| 第一次安装 | 从整合包分发方获取 `ComfyUI-Director-Local-1.2.0-full.zip`，不是 GitHub 的 Source code |
 
-Git 跟踪内置工作流 `MiniMax_H3_终极篇-导演台整合版.json`。自己的工作流请另存为其他文件。导演包、生成结果、日志和用户数据库保存在本地。
+## 老用户：覆盖升级
 
-## 更新已有整合包
+1. 等待正在运行的任务结束，关闭云导台和随包 ComfyUI。若自行改过代码，先备份。
+2. 解压 **update.zip**，把其中的 `cloud_director/`、启动脚本和说明文件复制到旧整合包根目录（能看到 `启动云导台.bat` 的那一层）。选**合并目录、覆盖同名文件**，不要先删除原目录。
+3. 双击 `启动云导台.bat`，确认页面底部显示 **v1.2.0**。浏览器仍显示旧版时按 Ctrl+F5。
 
-先关闭云导台。在已经关联本仓库的整合包根目录运行以下命令，更新完成后双击 `启动云导台.bat`。
+升级 ZIP 不包含 ComfyUI 本体、自定义节点、默认视频工作流、模型、Python、FFmpeg 或用户数据。沿用旧包的这些文件，不清空历史记录。若旧包缺少 YuE2 权重或对应节点，打开「音乐制作」查看依赖检查，只补缺项即可，不必重复下载已有模型。
 
-```powershell
-git pull --ff-only
-```
+仓库历史包含随包 ComfyUI 源码，保留该基线是为了避免旧 Git 安装拉取时丢失文件。仅需升级请用上方 **update.zip**，不必克隆仓库。已关联本仓库 main 分支且无本地改动的安装也可在根目录执行 `git pull --ff-only origin main`。
 
-以后每次拉取只更新 Git 跟踪的项目文件，继续从原路径加载本地模型、Python 和 FFmpeg。
+## 新用户：全量安装
 
-如果手头是从完整 ZIP 解压的旧目录，可以在 GitHub 点 **Code → Download ZIP**。解压后把外层目录**里面的文件和子目录**复制到旧整合包根目录，选择合并目录并覆盖同名项目文件。直接覆盖适用于现有文件的增改，后续版本如有删除或改名，以 Git 拉取为准。
+1. 将 **full.zip** 用新版 7-Zip 解压到较短、可写的本机目录（例如 `D:\Yundao`），不要直接在压缩包内运行。使用 NTFS 或 exFAT 磁盘，解压目标建议至少留 65 GB；如压缩包也在同一盘，下载前建议至少留 125 GB。
+2. 完整包已带 `ComfyUI/`、节点、H3 视频工作流、`ComfyUI/models/`、`python_embeded/` 及 `tools/ffmpeg/`。仍需兼容的显卡和驱动。
+3. 双击 `启动云导台.bat`，等浏览器打开，保留命令行窗口。视频制作导入导演包，音乐制作导入音乐包。
 
-## 新成员首次运行
+## 提交和任务管理（1.2.0）
 
-1. 克隆本仓库。
+- 视频、音乐都在弹窗核对后提交，返回或按 Esc 不会创建任务。每次打开弹窗，「完成后自动关机」都默认不勾选。
+- 自动关机以最后一次成功提交为准。勾选后，本次任务成功、有本地输出、无未结束的本地任务且 ComfyUI 队列空闲，才开始 60 秒倒计时。倒计时中队列重新繁忙将重新等待。Windows 不会被要求强制关闭应用，请先保存其他工作。
+- 任务失败、停止、无法确认结果或删除对应记录会取消计划。可在页面顶部主动取消；只关闭网页不会取消，退出整合包后未触发的计划不保留。
+- 生成结果页可单独删除已完成、失败、已停止的记录。不删除视频、音频、素材或 ComfyUI 历史。
 
-   ```powershell
-   git clone https://github.com/Tom0722/ComfyUI-Director-Local.git
-   cd ComfyUI-Director-Local
-   ```
+## 音乐制作
 
-2. 从兼容的完整 Windows 便携包复制 `ComfyUI/models/`、`python_embeded/` 和 `tools/ffmpeg/` 到克隆目录下的对应位置。首次拆分以 `1.0.1` 的运行环境为基准。
-3. 双击 `启动云导台.bat`，在打开的云导台中导入导演包并配置参数。
-
-## 音乐制作（1.1.0）
+四个内置选项：**YuE2 · 原创 · 官流**、**YuE2 · 原创 · 优化流**、**YuE2 · 翻唱 · 官流**、**YuE2 · 翻唱 · 优化流**。官流基于随包 ComfyUI 蓝图适配，优化流使用简化节点图。无需手动导入这四个工作流。
 
 从云导台下载 `.musicpack.zip`，在同一个本地整合包打开「音乐制作」并导入；不必解压，不会自动运行。选择工作流、翻唱时选择本地原曲，再点「确认生成歌曲」。结果在「生成结果」试听、下载，或打开任务目录。重启后列表与视频任务一样会清空；已生成 MP3 等音频仍保留在 `ComfyUI/output/yundao_music/`。
 
-内置 YuE2 适配需要已安装并获得授权的 `yue2_3b_int8_convrot.safetensors`（放入 `ComfyUI/models/checkpoints`）；翻唱另需 `sheetsage2_bf16.safetensors`（放入 `ComfyUI/models/audio_encoders`）。本更新不含权重，也不下载模型。时长为上限，不保证精确秒数。
+内置 YuE2 适配需要已安装并获得授权的 `yue2_3b_int8_convrot.safetensors`（放入 `ComfyUI/models/checkpoints`）；翻唱另需 `sheetsage2_bf16.safetensors`（放入 `ComfyUI/models/audio_encoders`）。完整包已含这两个文件；升级包不含权重，也不下载模型。时长为上限，不保证精确秒数。
 
-### 接入其他本地音乐工作流
+### 音乐工作流管理
 
-将自己信任的工作流以 **API 格式**导出，只在本机 `cloud_director/data/music_profiles/<id>.json` 保存一份 JSON 配置。顶层字段为 `version: 1`、`label`（显示名称）、`mode`（`song` 或 `cover`）、`graph`（API 格式节点图）、`bindings`。每项映射写为 `[节点ID, 输入字段名]`，其中节点 ID 是字符串。
+打开「音乐制作」即可检查工作流，无需先导入音乐包。可直接点「导入工作流」，也可将 JSON 文件放进下列目录的第一层后点「刷新并检查依赖」。支持中文文件名；导入不会覆盖同名文件。
+
+- `ComfyUI/user/default/workflows/音乐工作流/`：推荐目录，「打开目录」指向这里。
+- `ComfyUI/user/default/workflows/`：自动识别名称包含音乐关键词或使用标准音频保存节点的文件，跳过随包 H3 视频工作流。
+- `cloud_director/data/music_profiles/`：兼容旧配置。
+
+支持常见 ComfyUI 画布 JSON、API 节点图（也可带 `prompt` 外层）和旧版配置，每份文件最多 1 MiB、180 个节点。画布按当前 ComfyUI 的节点定义转换，子图、特殊前端控件或插件版本不匹配时，请先在 ComfyUI 打开并导出 API 格式。展开「查看节点」可导出内置 YuE2 的 API JSON 副本，修改后另存为新工作流，不覆盖内置原版。
+
+检查会列出缺少的节点或模型，不安装依赖、不执行工作流。安装新插件后通常要重启整合包。检查通过不代表模型一定能加载或显存足够。工作流可通过插件执行本机代码，请先审查来源和内容。音乐包本身不能指定工作流代码。
+
+展开「参数映射」核对原创/翻唱和节点输入。多个候选时可能需要手动选择；未绑定的时长和种子保留工作流原值。保存的映射位于 `cloud_director/data/music_bindings/`，不改原文件；原 JSON 内容改变后旧映射失效，需重新核对。翻唱另选本地原曲，提交前在弹窗核对工作流。无需单独勾选信任；确认后若文件或映射发生更改，须刷新并重新提交。
+
+### 旧版自定义配置（可选）
+
+也可以将自己信任的工作流以 **API 格式**导出，在本机 `cloud_director/data/music_profiles/<id>.json` 保存一份 JSON 配置。顶层字段为 `version: 1`、`label`（显示名称）、`mode`（`song` 或 `cover`）、`graph`（API 格式节点图）、`bindings`。每项映射写为 `[节点ID, 输入字段名]`，其中节点 ID 是字符串。
 
 必填映射：`style`、`lyrics`、`outputPrefix`（音频保存节点的 `filename_prefix`）；翻唱追加 `referenceAudio`（本地原曲文件名）。可选映射：`durationSec`、`seed`。有同一角色的多个输入时，请先在工作流内部连接统一的输入节点。若没有时长映射，界面会提示该工作流不采用时长。支持一个标准音频保存节点和独立预览节点，不从包内读取或执行工作流。节点和插件仍须事先在本机安装。
 

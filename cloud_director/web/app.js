@@ -6,7 +6,10 @@ let state = null;
 let importing = false;
 let submitting = false;
 let submitted = false;
-let confirmedPayload = null;
+let dialogAction = null;
+let shutdownPlan;
+let jobsRequest = 0;
+let countdownTimer;
 let lastJobs = '';
 let currentJobs = [];
 let stopping = false;
@@ -67,13 +70,32 @@ function media(ref, compact = false) {
   }
   return figure;
 }
-function openDialog(heading, content, confirm = false) {
+function openDialog(heading, content, action = null, label = '确认提交一次', production = false) {
+  dialogAction = action;
   $('dialog-title').textContent = heading;
   $('dialog-body').replaceChildren(...content);
-  $('dialog-confirm').hidden = !confirm;
+  $('dialog-confirm').hidden = !action;
+  $('dialog-confirm').textContent = label;
+  $('shutdown-option').hidden = !production;
+  $('shutdown-after').checked = false;
+  $('shutdown-replace').hidden = !shutdownPlan?.prompt_id;
   $('dialog-error').textContent = '';
   $('dialog-confirm').disabled = false;
   $('dialog').showModal();
+}
+
+function confirmProduction(heading, rows, action, warnings = []) {
+  const summary = node('dl', undefined, 'confirm-summary');
+  for (const [title, value] of rows) summary.append(node('dt', title), node('dd', value));
+  openDialog(heading, [summary, ...warnings.map(text => node('p', text, 'warning'))], async () => {
+    const shutdownAfter = $('shutdown-after').checked;
+    if (shutdownAfter && !shutdownPlan) throw Error('请重启整合包以启用自动关机，然后再提交。');
+    const headers = shutdownAfter ? {'X-Director-Shutdown': 'confirm'} : {};
+    const result = await action(shutdownAfter, headers);
+    if (!result?.prompt_id) throw Error('未收到任务编号，请在生成结果中检查后再决定是否重试。');
+    tab('results');
+    void refreshJobs();
+  }, '确认提交一次', true);
 }
 function details(index) {
   const shot = state.timeline.segments[index];
@@ -137,6 +159,7 @@ function sync() {
   $('run').textContent = submitted ? '本批次已提交 · 请查看结果' : '确认运行 ↗';
 }
 function tab(name) {
+  if (name === 'music') void loadMusic();
   for (const key of ['make', 'music', 'results']) {
     $(key).hidden = key !== name; $(`${key}-tab`).setAttribute('aria-selected', String(key === name));
     $(`${key}-tab`).tabIndex = key === name ? 0 : -1;
@@ -162,24 +185,106 @@ async function importFile() {
 function confirmRun() {
   if (importing || submitting || submitted) return;
   const result = validation(); if (result.errors.length) { sync(); return; }
-  confirmedPayload = payload(state, settings());
-  const config = confirmedPayload.settings;
-  const summary = `${$('run-summary').textContent}\n${$('sum-spec').textContent}\n声音：${$('sum-sound').textContent}\n段间引导：${config.continuityEnabled ? `${config.continuityMode} / ${config.continuityOverlapFrames} 帧` : '关闭'}\n提交将创建真实任务。`;
-  openDialog('确认本次制作', [node('p', summary, 'confirm-copy'), ...result.warnings.map(text => node('p', text, 'warning'))], true);
+  const batch = payload(state, settings());
+  confirmProduction('确认视频制作', [
+    ['分镜', $('run-summary').textContent],
+    ['输出规格', $('sum-spec').textContent],
+    ['声音', $('sum-sound').textContent],
+    ['段间引导', $('sum-guide').textContent]
+  ], async (shutdownAfter, headers) => {
+    const data = await request('/api/run', {
+      method: 'POST', headers: {'Content-Type': 'application/json', ...headers},
+      body: JSON.stringify({...batch, shutdownAfter}), timeout: 30000
+    });
+    submitted = Boolean(data.prompt_id);
+    $('run-error').textContent = '';
+    return data;
+  }, result.warnings);
 }
+
 const submit = singleFlight(async () => {
-  if (!confirmedPayload || submitted) return;
-  submitting = true; $('dialog-confirm').disabled = true; $('dialog-close').disabled = true; sync();
+  if (!dialogAction || !$('dialog').open) return;
+  submitting = true;
+  $('dialog-confirm').disabled = $('dialog-close').disabled = $('shutdown-after').disabled = true;
+  $('dialog-error').textContent = '';
+  sync();
   try {
-    const data = await request('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmedPayload), timeout: 30000 });
-    if (!data.prompt_id) throw Error('运行响应缺少任务编号。请先刷新生成结果确认是否已提交，再决定重试。');
-    submitted = true; confirmedPayload = null; $('run-error').textContent = '';
-    $('dialog').close(); tab('results'); $('jobs-updated').textContent = `已提交任务 ${data.prompt_id}`;
-    await refresh();
+    await dialogAction();
+    $('dialog').close();
   } catch (failure) {
-    const text = clean(failure.message); $('dialog-error').textContent = text; $('run-error').textContent = text;
-  } finally { submitting = false; $('dialog-confirm').disabled = submitted; $('dialog-close').disabled = false; sync(); }
+    $('dialog-error').textContent = clean(failure.message);
+  } finally {
+    submitting = false;
+    $('dialog-confirm').disabled = $('dialog-close').disabled = $('shutdown-after').disabled = false;
+    sync();
+  }
 });
+
+function showShutdown(plan) {
+  shutdownPlan = plan;
+  clearInterval(countdownTimer);
+  const pid = plan?.prompt_id;
+  $('shutdown-banner').hidden = !pid && !plan?.message;
+  $('shutdown-cancel').hidden = !pid;
+  $('shutdown-replace').hidden = !pid;
+  const status = $('shutdown-status');
+  if (!pid) {
+    status.textContent = plan?.message || '';
+    return;
+  }
+  const job = currentJobs.find(item => item.prompt_id === pid);
+  const title = job?.title || '视频任务 ' + pid.slice(0, 8);
+  if (plan.seconds == null) {
+    status.textContent = '已开启自动关机 · ' + title + ' 成功且队列空闲后开始倒计时。';
+    return;
+  }
+  const deadline = Date.now() + plan.seconds * 1000;
+  function tick() {
+    const left = Math.ceil((deadline - Date.now()) / 1000);
+    status.textContent = left > 0 ? '任务已完成，电脑将在 ' + left + ' 秒后关机。请保存其他工作。' : '正在核对关机条件…';
+  }
+  tick();
+  countdownTimer = setInterval(tick, 1000);
+}
+
+async function jobAction(path, pid) {
+  const result = await request(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({prompt_id: pid})});
+  if (result.prompt_id !== pid) throw Error('任务编号不匹配，请刷新列表。');
+  ++jobsRequest;
+  showShutdown(result.shutdown);
+}
+
+$('shutdown-cancel').addEventListener('click', singleFlight(async () => {
+  if (!shutdownPlan?.prompt_id) return;
+  try {
+    await jobAction('/api/shutdown/cancel', shutdownPlan.prompt_id);
+  } catch (error) {
+    clearInterval(countdownTimer);
+    $('shutdown-status').textContent = '未确认取消：' + clean(error.message);
+  }
+}));
+
+function confirmDelete(job) {
+  const pid = job.prompt_id;
+  const summary = job.title ? job.title + ' · ' + pid.slice(0, 8) : '任务 ' + pid;
+  const content = [node('p', summary, 'confirm-copy')];
+  if (job.created_at) content.push(node('p', '创建时间：' + new Date(job.created_at).toLocaleString('zh-CN'), 'hint'));
+  content.push(node('p', '只删除列表记录，保留电脑上的视频、音频和原始素材。'));
+  if (!shutdownPlan) {
+    openDialog('请先重启整合包', [node('p', '当前后端尚未更新。重启会清空本次启动的任务列表，不会删除本地媒体。')]);
+    return;
+  }
+  if (shutdownPlan.prompt_id === pid) content.push(node('p', '此操作也会取消本次自动关机。', 'warning'));
+  openDialog('删除这条生成记录？', content, async () => {
+    await jobAction('/api/jobs/delete', pid);
+    openReports.delete(pid);
+    currentJobs = currentJobs.filter(item => item.prompt_id !== pid);
+    lastJobs = JSON.stringify(currentJobs);
+    renderJobs(currentJobs);
+    syncStop();
+  }, '删除记录');
+}
 function syncStop() {
   const target = stopTarget(currentJobs);
   $('stop').disabled = stopping || !target || target.status === 'stop_requested';
@@ -204,7 +309,7 @@ const stop = singleFlight(async () => {
 });
 function renderJobs(jobs) {
   $('result-count').textContent = String(jobs.length);
-  if (!jobs.length) { empty($('jobs'), '画面尚未启程。', '本次启动尚未生成结果。导入导演包，开始你的第一组镜头。'); return; }
+  if (!jobs.length) { empty($('jobs'), '暂无生成记录。', '视频和音乐任务提交后会显示在这里。'); return; }
   $('jobs').replaceChildren();
   for (const job of jobs) {
     const article = node('article', undefined, 'job');
@@ -234,7 +339,14 @@ function renderJobs(jobs) {
       } catch (failure) { folderStatus.textContent = `打开目录失败：${clean(failure.message)}`; }
       finally { view.disabled = !job.output_available; }
     }));
-    reportHeading.append(reportToggle, view);
+    const actions = node('div', undefined, 'job-actions');
+    actions.append(view);
+    if (['completed', 'error', 'cancelled'].includes(status)) {
+      const remove = node('button', '删除记录', 'btn delete-job');
+      remove.addEventListener('click', () => confirmDelete(job));
+      actions.append(remove);
+    }
+    reportHeading.append(reportToggle, actions);
     article.append(reportHeading, folderStatus);
     const logs = node('details'); logs.append(node('summary', '导演台运行报告'));
     reportToggle.addEventListener('click', () => { logs.open = !logs.open; });
@@ -256,7 +368,7 @@ async function refreshStatus() {
   try {
     const data = await request('/api/status');
     $('output-root').textContent = data.output_root || '尚未检测到输出根目录';
-    $('status').textContent = data.connected === true ? '推理服务在线' : '推理服务离线';
+    $('status').textContent = data.connected === true ? '本地推理服务在线' : '本地推理服务离线';
     $('status').classList.toggle('online', data.connected === true);
     $('status').title = data.connected === true ? '后端已连接推理服务' : '后端可访问，但推理服务尚未连接';
   } catch (failure) {
@@ -264,20 +376,24 @@ async function refreshStatus() {
   }
 }
 async function refreshJobs() {
+  const seq = ++jobsRequest;
   try {
     const data = await request('/api/jobs');
+    if (seq !== jobsRequest) return;
     if (!Array.isArray(data.jobs)) throw Error('任务列表响应格式错误。');
     currentJobs = data.jobs;
+    showShutdown(data.shutdown);
     const signature = JSON.stringify(data.jobs);
     if (signature !== lastJobs) { renderJobs(data.jobs); lastJobs = signature; }
     syncStop();
     $('jobs-error').textContent = [stopError, data.error || ''].filter(Boolean).join('\n'); $('jobs-updated').textContent = `最近刷新 ${new Date().toLocaleTimeString('zh-CN')}`;
   } catch (failure) {
+    if (seq !== jobsRequest) return;
     $('jobs-error').textContent = `${clean(failure.message)} 已有记录会保留；连接恢复后自动刷新。`;
     if (!lastJobs) empty($('jobs'), '暂时无法读取本次任务。', '请启动本地导演服务后重试。这里不会出现模拟任务。');
   }
 }
-installMusic({request,onSubmitted:()=>{tab('results');void refreshJobs();}});
+const loadMusic = installMusic({request, confirmProduction});
 $('pack').addEventListener('change', importFile);
 $('settings').addEventListener('submit', event => event.preventDefault());
 $('settings').addEventListener('input', () => { submitted = false; sync(); });
@@ -289,6 +405,11 @@ $('all').addEventListener('change', () => {
 });
 $('run').addEventListener('click', confirmRun);
 $('dialog-confirm').addEventListener('click', submit);
+$('dialog').addEventListener('close', () => {
+  if ($('dialog').open) return;
+  dialogAction = null;
+  $('shutdown-after').checked = false;
+});
 $('dialog-close').addEventListener('click', () => { if (!submitting) $('dialog').close(); });
 $('dialog').addEventListener('cancel', event => { if (submitting) event.preventDefault(); });
 $('stop').addEventListener('click', stop);
